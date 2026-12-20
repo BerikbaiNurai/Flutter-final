@@ -5,7 +5,7 @@
 ## Current prototype
 
 - A refreshed green dashboard with quick paths into scanning and reuse ideas.
-- Scan flow with camera and gallery photo selection, material categories, and Reuse / Recycle / Dispose suggestions. Suggestions use the category selected by the user; image recognition is not connected.
+- Scan flow with camera and gallery photo selection, browser-side MobileNet image classification, editable material suggestions, and one clear Reuse / Recycle / Dispose choice. The selected action opens material-specific instructions before it can be marked done.
 - Explore ideas separated into ready-to-try and completed sections.
 - Impact screen with a live reuse/recycling donut chart and Eco Points progress.
 - Profile for Norai with editable name, contact email, bio, profile photo, and theme choice.
@@ -19,4 +19,4 @@ flutter run -d chrome
 
 ## Prototype limits
 
-Profile, action history, and completed ideas are held in app memory and reset when the app restarts. Authentication, cloud sync, and AI image recognition are not connected. Camera and gallery access depend on platform support and permissions.
+Profile, action history, and completed ideas are held in app memory and reset when the app restarts. Authentication and cloud sync are not connected. Browser classification downloads TensorFlow.js and MobileNet from a CDN on the first scan; generic object labels may be uncertain, so the suggested material can be corrected before acting. Camera and gallery access depend on platform support and permissions.

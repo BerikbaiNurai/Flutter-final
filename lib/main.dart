@@ -1,6 +1,11 @@
 import 'dart:typed_data';
+import 'dart:convert';
+import 'dart:js_interop';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+
+@JS('wastelessClassifier.classify')
+external JSPromise<JSString> classifyWasteImage(JSString dataUrl);
 
 const forest = Color(0xff123b2d);
 const leaf = Color(0xff4caa75);
@@ -61,7 +66,6 @@ class _HomeShellState extends State<HomeShell> {
       if (action == 'Reuse') reused++;
       points += 10;
       records.insert(0, '$action · $item · +10 Eco Points');
-      tab = 0;
     });
   }
 
@@ -263,6 +267,7 @@ class Dashboard extends StatelessWidget {
                   icon: Icons.local_florist_rounded,
                   title: 'Jar planter',
                   caption: 'Give glass a new job',
+                  imageUrl: photoJars,
                   color: const Color(0xffe4f1d6),
                   onTap: onExplore)),
           const SizedBox(width: 10),
@@ -271,6 +276,7 @@ class Dashboard extends StatelessWidget {
                   icon: Icons.checkroom_rounded,
                   title: 'Cloth again',
                   caption: 'Reuse old cotton',
+                  imageUrl: photoClothes,
                   color: const Color(0xffe0edf0),
                   onTap: onExplore))
         ]),
@@ -325,10 +331,12 @@ class ActionCard extends StatelessWidget {
       required this.icon,
       required this.title,
       required this.caption,
+      required this.imageUrl,
       required this.color,
       required this.onTap});
   final IconData icon;
   final String title, caption;
+  final String imageUrl;
   final Color color;
   final VoidCallback onTap;
   @override
@@ -341,8 +349,17 @@ class ActionCard extends StatelessWidget {
               color: color, borderRadius: BorderRadius.circular(22)),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(icon, color: forest, size: 26),
-            const SizedBox(height: 14),
+            ClipRRect(
+                borderRadius: BorderRadius.circular(15),
+                child: SizedBox(
+                    height: 86,
+                    width: double.infinity,
+                    child: Image.network(imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                            color: color,
+                            child: Icon(icon, color: forest, size: 35))))),
+            const SizedBox(height: 10),
             Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
             Text(caption, style: const TextStyle(fontSize: 11))
           ])));
@@ -360,12 +377,46 @@ class _ScannerPageState extends State<ScannerPage> {
   Uint8List? bytes;
   String category = 'Plastic';
   bool busy = false;
+  bool showResult = false;
+  String chosenAction = '';
+  String detectedLabel = '';
+  bool confirmed = false;
   Future<void> choose(ImageSource source) async {
     setState(() => busy = true);
     try {
       final file = await picker.pickImage(
           source: source, imageQuality: 82, maxWidth: 1600);
-      if (file != null) { final data = await file.readAsBytes(); setState(() => bytes = data); }
+      if (file != null) {
+        final data = await file.readAsBytes();
+        setState(() {
+          bytes = data;
+          showResult = true;
+          chosenAction = '';
+          confirmed = false;
+          detectedLabel = 'Checking the photo…';
+        });
+        try {
+          final result = await classifyWasteImage(
+                  ('data:image/jpeg;base64,${base64Encode(data)}').toJS)
+              .toDart;
+          final parts = result.toDart.split('|');
+          if (mounted && parts.length >= 2) {
+            setState(() {
+              category = parts[0];
+              detectedLabel = parts[0] == 'Other'
+                  ? 'Model sees “${parts[1]}” · please correct the material if needed'
+                  : 'Suggested from “${parts[1]}” · please check the result';
+            });
+          }
+        } catch (_) {
+          if (mounted)
+            setState(() {
+              category = 'Other';
+              detectedLabel =
+                  'Could not identify this photo. You can correct the material.';
+            });
+        }
+      }
     } catch (_) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -379,8 +430,11 @@ class _ScannerPageState extends State<ScannerPage> {
   @override
   Widget build(BuildContext context) =>
       ListView(padding: const EdgeInsets.all(20), children: [
-        const PageTitle(
-            'Scan & rehome', 'Snap a photo or choose one from your gallery.'),
+        PageTitle(
+            showResult ? 'Scan results' : 'Scan & rehome',
+            showResult
+                ? 'Here is a simple next step for your item.'
+                : 'Snap a photo or choose one from your gallery.'),
         Container(
             height: 250,
             decoration: BoxDecoration(
@@ -389,8 +443,23 @@ class _ScannerPageState extends State<ScannerPage> {
             clipBehavior: Clip.antiAlias,
             child: bytes == null
                 ? Stack(alignment: Alignment.center, children: [
+                    Positioned.fill(
+                        child: Image.network(photoRecycle,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                const ColoredBox(color: Color(0xffdcebd7)))),
+                    Positioned.fill(
+                        child: DecoratedBox(
+                            decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                          Colors.black.withValues(alpha: .05),
+                          Colors.black.withValues(alpha: .42)
+                        ])))),
                     const Icon(Icons.recycling_rounded,
-                        size: 100, color: Color(0x554caa75)),
+                        size: 100, color: Color(0x99ffffff)),
                     Positioned(
                         top: 18,
                         left: 18,
@@ -405,8 +474,15 @@ class _ScannerPageState extends State<ScannerPage> {
                                     fontWeight: FontWeight.w800,
                                     fontSize: 10,
                                     letterSpacing: .7)))),
-                    const Icon(Icons.add_a_photo_outlined,
-                        size: 33, color: forest)
+                    if (bytes == null)
+                      const Positioned(
+                          bottom: 20,
+                          child: Text(
+                              'A better next step starts with one photo',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15)))
                   ])
                 : Image.memory(bytes!,
                     fit: BoxFit.cover, width: double.infinity)),
@@ -430,75 +506,227 @@ class _ScannerPageState extends State<ScannerPage> {
                   style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 15))))
         ]),
-        const SizedBox(height: 22),
-        const Text('What is it made of?',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 10),
-        Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              'Plastic',
-              'Paper',
-              'Glass',
-              'Metal',
-              'Organic',
-              'Textile',
-              'Electronics',
-              'Other'
-            ]
-                .map((c) => ChoiceChip(
-                    label: Text(c),
-                    selected: category == c,
-                    onSelected: (_) => setState(() => category = c),
-                    selectedColor: const Color(0xffd8edc7)))
-                .toList()),
-        const SizedBox(height: 20),
-        Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-                color: const Color(0xfffff0cb),
-                borderRadius: BorderRadius.circular(22)),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Icon(Icons.tips_and_updates_outlined,
-                  color: Color(0xff8b6920)),
-              const SizedBox(width: 12),
-              const Expanded(
-                  child: Text(
-                      'Photo added! For this demo, choose the material above and we’ll suggest practical next steps. Automatic image recognition can be connected later.',
-                      style: TextStyle(height: 1.4)))
-            ])),
-        const SizedBox(height: 18),
-        const Text('Best next step',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        ...['Reuse', 'Recycle', 'Dispose'].map((a) => Padding(
-            padding: const EdgeInsets.only(top: 9),
-            child: Card(
-                child: ListTile(
-                    leading: CircleAvatar(
-                        backgroundColor: const Color(0xffe7f1dd),
-                        child: Icon(
-                            a == 'Reuse'
-                                ? Icons.auto_awesome
-                                : a == 'Recycle'
-                                    ? Icons.recycling
-                                    : Icons.delete_outline,
-                            color: forest)),
-                    title: Text(a,
-                        style: const TextStyle(fontWeight: FontWeight.w800)),
-                    subtitle: Text(a == 'Reuse'
-                        ? 'Find another purpose for this $category item'
-                        : a == 'Recycle'
-                            ? 'Sort this $category item for recycling'
-                            : 'Learn a safer disposal route'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 15),
-                    onTap: () => widget.onAction(a, category)))))
+        if (bytes != null) ...[
+          const SizedBox(height: 18),
+          Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          const CircleAvatar(
+                              backgroundColor: Color(0xffe7f1dd),
+                              child: Icon(Icons.recycling, color: forest)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                Text(
+                                    category == 'Plastic'
+                                        ? 'Plastic packaging'
+                                        : '$category item',
+                                    style: const TextStyle(
+                                        fontSize: 19,
+                                        fontWeight: FontWeight.w800)),
+                                Text(detectedLabel,
+                                    style: TextStyle(color: Colors.black54))
+                              ])),
+                          IconButton(
+                              onPressed: () => setState(() {
+                                    bytes = null;
+                                    showResult = false;
+                                    chosenAction = '';
+                                  }),
+                              icon: const Icon(Icons.close))
+                        ]),
+                        const SizedBox(height: 14),
+                        OutlinedButton.icon(
+                            onPressed: () => _chooseMaterial(context),
+                            icon: const Icon(Icons.edit_outlined, size: 17),
+                            label: const Text('Change material'),
+                            style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact)),
+                        const SizedBox(height: 8),
+                        if (confirmed)
+                          Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(15),
+                              decoration: BoxDecoration(
+                                  color: const Color(0xffeaf4e3),
+                                  borderRadius: BorderRadius.circular(16)),
+                              child: Text(_scanAdvice(category, chosenAction),
+                                  style: const TextStyle(height: 1.45))),
+                        const SizedBox(height: 12),
+                        Text(
+                            confirmed
+                                ? '$chosenAction instructions'
+                                : 'Choose what you want to do',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 8),
+                        Wrap(spacing: 8, children: [
+                          _scanActionChip('Reuse'),
+                          _scanActionChip('Recycle'),
+                          _scanActionChip('Dispose')
+                        ]),
+                        if (chosenAction.isNotEmpty && !confirmed) ...[
+                          const SizedBox(height: 14),
+                          SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                  onPressed: () =>
+                                      setState(() => confirmed = true),
+                                  icon: const Icon(Icons.arrow_forward_rounded),
+                                  label:
+                                      Text('See $chosenAction instructions')))
+                        ],
+                        if (confirmed) ...[
+                          const SizedBox(height: 14),
+                          SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                  onPressed: () {
+                                    widget.onAction(chosenAction, category);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                            content: Text(
+                                                '$chosenAction saved to your Impact')));
+                                    setState(() {
+                                      bytes = null;
+                                      showResult = false;
+                                      chosenAction = '';
+                                      confirmed = false;
+                                    });
+                                  },
+                                  icon: const Icon(Icons.check_circle_outline),
+                                  label: const Text('Mark as done')))
+                        ]
+                      ])))
+        ],
+        if (bytes == null)
+          Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                  color: const Color(0xfffff0cb),
+                  borderRadius: BorderRadius.circular(22)),
+              child:
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.tips_and_updates_outlined,
+                    color: Color(0xff8b6920)),
+                const SizedBox(width: 12),
+                const Expanded(
+                    child: Text(
+                        'Choose a photo first. Then select its material and get practical sorting or reuse tips. This demo does not identify objects automatically.',
+                        style: TextStyle(height: 1.4)))
+              ])),
+        const SizedBox(height: 22)
       ]);
+
+  Widget _scanActionChip(String action) => ActionChip(
+      label: Text(chosenAction == action ? '$action ✓' : action),
+      avatar: Icon(
+          action == 'Reuse'
+              ? Icons.auto_awesome
+              : action == 'Recycle'
+                  ? Icons.recycling
+                  : Icons.delete_outline,
+          size: 18),
+      backgroundColor: chosenAction == action ? const Color(0xffd8edc7) : null,
+      onPressed: () => setState(() {
+            chosenAction = action;
+            confirmed = false;
+          }));
+
+  void _chooseMaterial(BuildContext context) {
+    const materials = [
+      'Plastic',
+      'Paper',
+      'Glass',
+      'Metal',
+      'Organic',
+      'Textile',
+      'Electronics',
+      'Other'
+    ];
+    showModalBottomSheet<void>(
+        context: context,
+        builder: (context) => SafeArea(
+                child: ListView(shrinkWrap: true, children: [
+              const Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Text('Correct the suggested material',
+                      style: TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.w800))),
+              ...materials.map((material) => ListTile(
+                  title: Text(material),
+                  trailing: material == category
+                      ? const Icon(Icons.check, color: forest)
+                      : null,
+                  onTap: () {
+                    setState(() {
+                      category = material;
+                      detectedLabel = 'Material corrected by you';
+                      chosenAction = '';
+                      confirmed = false;
+                    });
+                    Navigator.pop(context);
+                  }))
+            ])));
+  }
+
+  String _scanAdvice(String material, String action) {
+    if (action == 'Dispose') {
+      return switch (material) {
+        'Plastic' =>
+          'Empty and rinse it first. If your local service does not accept this plastic type, use a specialist drop-off or the general waste bin.',
+        'Paper' =>
+          'If the paper is wet, greasy, or food-soiled, place it in organics where accepted; otherwise use general waste.',
+        'Glass' =>
+          'Do not put broken glass in loose household recycling. Wrap sharp pieces safely and follow your local glass or general-waste guidance.',
+        'Metal' =>
+          'Empty it and check whether your local collection takes cans. If it is not accepted, use a metals drop-off.',
+        'Organic' =>
+          'Put food scraps in a home compost or municipal organics bin. Keep plastic and ordinary bags out.',
+        'Textile' =>
+          'Donate wearable fabric. For worn-out textiles, use a textile collection point; use household waste only when no route is available.',
+        'Electronics' =>
+          'Do not use household waste. Take the item and removable batteries to an e-waste collection point.',
+        _ =>
+          'Check the local waste guide before disposal. Keep batteries, chemicals, and electronics out of household waste.'
+      };
+    }
+    return switch (material) {
+      'Plastic' => action == 'Reuse'
+          ? 'Wash and dry the container. Reuse it for storage or a small planter, away from heat and food unless it is food-safe.'
+          : 'Rinse the container and check its resin number. PET 1 is commonly accepted; caps and soft films may need a separate drop-off.',
+      'Paper' => action == 'Reuse'
+          ? 'Use clean paper for notes, gift wrap, or a small organiser before recycling it.'
+          : 'Keep paper clean and dry. Greasy or food-soiled paper usually belongs in compost or general waste, depending on local rules.',
+      'Glass' => action == 'Reuse'
+          ? 'Wash the jar and use it for storage, a vase, or a windowsill planter.'
+          : 'Empty and rinse the jar or bottle. Remove the lid and follow local rules for glass colours and collection points.',
+      'Metal' => action == 'Reuse'
+          ? 'After washing, a can can become a desk holder or small planter. Smooth or cover sharp edges.'
+          : 'Empty and rinse the can. Flatten only if your local collection instructions allow it.',
+      'Organic' =>
+        'Food scraps can go to a home compost or organics collection. Avoid packaging, stickers, and non-compostable bags.',
+      'Textile' => action == 'Reuse'
+          ? 'Repair the item, turn it into cleaning cloths, or pass wearable clothes to someone who can use them.'
+          : 'Repair or donate wearable pieces. Put worn-out fabric into a textile collection point when available.',
+      'Electronics' =>
+        'Keep electronics and batteries out of household bins. Take them to an e-waste collection point.',
+      _ =>
+        'Check the item label and your local waste guide. When the material is unclear, keep it out of recycling until confirmed.'
+    };
+  }
 }
 
 class Idea {
-  const Idea(this.title, this.description, this.time, this.icon, this.color);
-  final String title, description, time;
+  const Idea(this.title, this.description, this.time, this.icon, this.color,
+      this.imageUrl);
+  final String title, description, time, imageUrl;
   final IconData icon;
   final Color color;
 }
@@ -509,22 +737,34 @@ const ideas = [
       'Turn a clean glass jar into a sunny windowsill home for herbs.',
       '20 min',
       Icons.local_florist_rounded,
-      Color(0xffe3efd5)),
+      Color(0xffe3efd5),
+      photoJars),
   Idea(
       'T-shirt to cleaning cloth',
       'Give soft old cotton a practical second life around the house.',
       '10 min',
       Icons.checkroom_rounded,
-      Color(0xffe2edf0)),
+      Color(0xffe2edf0),
+      photoClothes),
   Idea(
       'Box to desk organiser',
       'Transform cardboard packaging into a tidy desk companion.',
       '30 min',
       Icons.inventory_2_rounded,
-      Color(0xffffebd8)),
+      Color(0xffffebd8),
+      photoRecycle),
   Idea('Tin can lantern', 'Make a warm little lantern from a rinsed tin can.',
-      '25 min', Icons.light_rounded, Color(0xffeee5f6))
+      '25 min', Icons.light_rounded, Color(0xffeee5f6), photoWindowsill)
 ];
+
+const photoJars =
+    'https://images.unsplash.com/photo-1754859919030-e8c75918913c?auto=format&fit=crop&w=900&q=78';
+const photoWindowsill =
+    'https://images.unsplash.com/photo-1694827892620-e89ba89bf1c0?auto=format&fit=crop&w=900&q=78';
+const photoRecycle =
+    'https://images.unsplash.com/photo-1683084484325-7fec816f4e9b?auto=format&fit=crop&w=900&q=78';
+const photoClothes =
+    'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=900&q=78';
 
 class IdeasPage extends StatelessWidget {
   const IdeasPage(
@@ -616,7 +856,11 @@ class IdeaCard extends StatelessWidget {
                     decoration: BoxDecoration(
                         color: idea.color,
                         borderRadius: BorderRadius.circular(18)),
-                    child: Icon(idea.icon, color: forest, size: 29)),
+                    clipBehavior: Clip.antiAlias,
+                    child: Image.network(idea.imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            Icon(idea.icon, color: forest, size: 29))),
                 const SizedBox(width: 13),
                 Expanded(
                     child: Column(
@@ -653,7 +897,11 @@ class IdeaDetail extends StatelessWidget {
             height: 160,
             decoration: BoxDecoration(
                 color: idea.color, borderRadius: BorderRadius.circular(28)),
-            child: Icon(idea.icon, size: 75, color: forest)),
+            clipBehavior: Clip.antiAlias,
+            child: Image.network(idea.imageUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) =>
+                    Icon(idea.icon, size: 75, color: forest))),
         const SizedBox(height: 18),
         Text(idea.title,
             style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
@@ -877,7 +1125,10 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> pickPhoto() async {
     final f = await picker.pickImage(
         source: ImageSource.gallery, imageQuality: 80, maxWidth: 1000);
-    if (f != null) { final data = await f.readAsBytes(); setState(() => photo = data); }
+    if (f != null) {
+      final data = await f.readAsBytes();
+      setState(() => photo = data);
+    }
   }
 
   Future<void> edit() async {
@@ -1000,5 +1251,3 @@ class _ProfilePageState extends State<ProfilePage> {
     ]);
   }
 }
-
-
