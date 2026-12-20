@@ -34,7 +34,7 @@ class _WastelessAppState extends State<WastelessApp> {
             cardTheme: const CardThemeData(
                 color: Colors.white,
                 elevation: 0,
-                margin: EdgeInsets.zero,
+                margin: EdgeInsets.symmetric(vertical: 6),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.all(Radius.circular(24))))),
         darkTheme: ThemeData(
@@ -142,7 +142,7 @@ class PageTitle extends StatelessWidget {
   final String? subtitle;
   @override
   Widget build(BuildContext context) => Padding(
-      padding: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.only(bottom: 22),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title,
             style: const TextStyle(
@@ -566,7 +566,7 @@ class _ScannerPageState extends State<ScannerPage> {
                             style:
                                 const TextStyle(fontWeight: FontWeight.w800)),
                         const SizedBox(height: 8),
-                        Wrap(spacing: 8, children: [
+                        Wrap(spacing: 12, runSpacing: 10, children: [
                           _scanActionChip('Reuse'),
                           _scanActionChip('Recycle'),
                           _scanActionChip('Dispose')
@@ -605,7 +605,8 @@ class _ScannerPageState extends State<ScannerPage> {
                         ]
                       ])))
         ],
-        if (bytes == null)
+        if (bytes == null) ...[
+          const SizedBox(height: 16),
           Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -618,9 +619,10 @@ class _ScannerPageState extends State<ScannerPage> {
                 const SizedBox(width: 12),
                 const Expanded(
                     child: Text(
-                        'Choose a photo first. Then select its material and get practical sorting or reuse tips. This demo does not identify objects automatically.',
+                        'Choose a photo and WASTELESS will suggest its material and next steps. You can correct the suggestion if needed.',
                         style: TextStyle(height: 1.4)))
-              ])),
+              ]))
+        ],
         const SizedBox(height: 22)
       ]);
 
