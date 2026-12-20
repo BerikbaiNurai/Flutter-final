@@ -1,7 +1,11 @@
 # Development log
 
-## Initial prototype
-- Added a Flutter Material 3 app shell with five navigation destinations.
-- Implemented manual waste action flow, reuse idea details and session-only impact/history state.
-- Added theme toggle and documented the unimplemented backend/device features.
-- Validation: Flutter CLI invocation did not complete in this environment; no build or test result is claimed.
+## WASTELESS visual and interaction update
+
+- Added Flutter `image_picker` for camera and gallery selection.
+- Reworked the dashboard, scanner, Explore, Impact, and Profile screens with a consistent green visual style and additional icons.
+- Split Explore ideas into ready-to-try and completed groups.
+- Added a custom reuse/recycling donut chart and Eco Points progress indicator.
+- Added editable Norai profile fields and profile photo selection/removal.
+- Built the web release successfully with Flutter 3.41.2. No tests were run.
+- Image recognition, persistence, authentication, and cloud sync remain unconnected.
